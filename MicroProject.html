@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart City Parking Finder — Full v4</title>
+
+<!-- Styles -->
+<style>
+* { box-sizing: border-box; margin:0; padding:0; font-family:"Poppins","Segoe UI",Arial,sans-serif;}
+body { background: linear-gradient(135deg,#c7eafd,#e3f2fd); height:100vh; overflow:hidden;}
+
+header {
+  position: fixed; top:0; width:100%; background: linear-gradient(90deg,#0277bd,#01579b);
+  color:#fff; padding:14px; text-align:center; font-size:20px; font-weight:600; z-index:1200; box-shadow:0 3px 12px rgba(0,0,0,.25);
+}
+
+#filterBar {
+  position: fixed; top:64px; left:50%; transform:translateX(-50%);
+  background: rgba(255,255,255,0.95); padding:10px 16px; border-radius:14px; display:flex; gap:12px;
+  z-index:1100; align-items:center; box-shadow:0 0 14px rgba(0,150,255,0.6);
+}
+select, button, input {
+  padding:8px 10px; border-radius:8px; border:none; font-size:14px; outline:none;
+}
+select { border:1px solid #81d4fa; background: rgba(255,255,255,0.95);}
+button { background: linear-gradient(135deg,#0288d1,#01579b); color:#fff; cursor:pointer; font-weight:600; }
+button:hover { transform:scale(1.03); }
+
+#map { width:100%; height:100%; margin-top:125px; }
+
+#legend {
+  position: fixed; top:140px; right:18px; background: rgba(255,255,255,0.95); padding:12px;
+  border-radius:10px; z-index:1000; box-shadow:0 0 12px rgba(0,0,0,.18);
+}
+.color-box { display:inline-block; width:14px; height:14px; border-radius:3px; margin-right:6px; }
+
+footer { position: fixed; bottom:8px; width:100%; text-align:center; color:#333; font-size:13px; }
+
+.user-triangle {
+  width:0; height:0; border-left:10px solid transparent; border-right:10px solid transparent;
+  border-bottom:30px solid rgba(0,122,255,0.95); transform:translateY(-5px); animation:pulse 1.4s;
+}
+@keyframes pulse {0%{transform:translateY(-5px) scale(1);}50%{transform:translateY(-5px) scale(1.15);}100%{transform:translateY(-5px) scale(1);}}
+
+.modal-backdrop {
+  position:fixed; inset:0; background:rgba(0,0,0,0.35); display:none; z-index:2000; align-items:center; justify-content:center;
+}
+.modal { width:380px; max-width:94%; background:#fff; border-radius:12px; padding:16px; box-shadow:0 8px 30px rgba(0,0,0,0.4);}
+.modal h3 { margin-bottom:8px; font-size:18px;}
+.row { display:flex; gap:8px; margin-top:8px; align-items:center;}
+label.inline { font-weight:600; font-size:13px; margin-right:6px;}
+.small { font-size:13px; color:#444; margin-top:6px;}
+.muted { color:#666; font-size:13px;}
+
+.btn-primary { background:linear-gradient(135deg,#1976d2,#0d47a1); color:#fff; padding:9px 12px; border-radius:8px; border:none; cursor:pointer; font-weight:600; }
+.btn-ghost { background:#f1f1f1; color:#333; padding:8px 10px; border-radius:8px; border:none; cursor:pointer; }
+
+.otp-box { margin-top:10px; display:flex; gap:8px;}
+.otp-box input { flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; }
+
+.payment-card { border-radius:10px; padding:12px; background:#fafafa; margin-top:8px; border:1px solid #eee;}
+.qr { width:120px; height:120px; background:#efefef; display:inline-block; border-radius:6px; }
+
+#toast { position:fixed; left:50%; transform:translateX(-50%); bottom:40px; background:#2e7d32; color:#fff; padding:12px 16px; border-radius:10px; display:none; z-index:4000; }
+
+@media (max-width:420px){ .modal { width:92%; } #filterBar { top:70px; left:8px; transform:none; } }
+</style>
+</head>
+<body>
+
+<header>Smart City Parking Finder</header>
+
+<div id="filterBar">
+  <label><b>Filter:</b></label>
+  <select id="filter">
+    <option value="all">All</option>
+    <option value="available">Available</option>
+    <option value="nearly">Nearly Full</option>
+    <option value="full">Full</option>
+    <option value="booked">Booked</option>
+  </select>
+
+  <label class="muted">OTP Mode:</label>
+  <select id="otpMode">
+    <option value="simple">Simple (on-screen)</option>
+    <option value="firebase">Firebase SMS</option>
+  </select>
+
+  <label class="muted">Payment:</label>
+  <select id="paymentMode">
+    <option value="dummy">Dummy</option>
+    <option value="razorpay">Razorpay</option>
+  </select>
+
+  <button id="locateBtn">Find My Location</button>
+  <span id="count" style="margin-left:8px;font-weight:600;"></span>
+</div>
+
+<div id="map"></div>
+
+<div id="legend">
+  <div><span class="color-box" style="background:green"></span>Available</div>
+  <div><span class="color-box" style="background:orange"></span>Nearly Full</div>
+  <div><span class="color-box" style="background:red"></span>Full</div>
+  <div><span class="color-box" style="background:purple"></span>Booked</div>
+  <div><span class="color-box" style="background:blue"></span>You</div>
+</div>
+
+<footer>© 2025 Smart City Project</footer>
+
+<div id="toast"></div>
+
+<div id="backdrop" class="modal-backdrop">
+  <div class="modal" id="bookingModal">
+    <h3>Pre-Book Slot</h3>
+    <div class="small">Slot: <span id="slotName" style="font-weight:700"></span></div>
+    <div class="row">
+      <label class="inline">Start Time</label>
+      <input id="bookingTime" type="time" />
+    </div>
+    <div class="row">
+      <label class="inline">Duration (hrs)</label>
+      <input id="bookingDuration" type="number" min="1" max="24" value="1" style="width:80px;"/>
+    </div>
+    <div class="small">Price/hr: ₹<span id="pricePerHour">20</span> • Estimated: ₹<span id="estimatedPrice">20</span></div>
+    <div class="row">
+      <label class="inline">Phone (OTP)</label>
+      <input id="phoneInput" placeholder="+91xxxxxxxxxx" style="flex:1"/>
+    </div>
+    <div class="row">
+      <button class="btn-primary" id="sendOtpBtn">Send OTP</button>
+      <button class="btn-ghost" onclick="closeBooking()">Cancel</button>
+    </div>
+    <div class="otp-box" id="otpBox" style="display:none;">
+      <input id="otpInput" placeholder="Enter OTP" />
+      <button class="btn-primary" id="verifyOtpBtn">Verify</button>
+    </div>
+  </div>
+</div>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+const PRICE_PER_HOUR = 20;
+let map, userLat, userLng, userMarker, markers=[], parkingSpots=[];
+let bookingState={spotId:null,duration:1,generatedOtp:null};
+
+function toast(msg,color="#2e7d32"){ const t=document.getElementById('toast'); t.style.background=color; t.textContent=msg; t.style.display='block'; setTimeout(()=>t.style.display='none',2500);}
+function initMap(lat,lng){ map=L.map('map').setView([lat,lng],16); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);}
+function showUserLocation(lat,lng){ 
+  const triangleIcon=L.divIcon({className:'user-triangle',iconSize:[20,30],iconAnchor:[10,30]});
+  if(userMarker) map.removeLayer(userMarker);
+  userMarker=L.marker([lat,lng],{icon:triangleIcon}).addTo(map);
+  userMarker.bindPopup('<b>You are here</b>');
+}
+
+function createNearbySpots(lat,lng){
+  parkingSpots=[];
+  const statuses=['available','nearly','full'];
+  for(let i=0;i<12;i++){
+    parkingSpots.push({
+      id:'P'+(i+1),
+      name:'Parking Spot '+(i+1),
+      lat: lat+(Math.random()-0.5)*0.014,
+      lng: lng+(Math.random()-0.5)*0.014,
+      status: statuses[Math.floor(Math.random()*statuses.length)],
+      booked:false,
+      capacity:Math.floor(20+Math.random()*100),
+      remaining: Math.floor(5+Math.random()*50),
+      address:`${100+Math.floor(Math.random()*900)} Main Rd`,
+      cctv: Math.random()>0.4
+    });
+  }
+}
+
+function showSpots(filter){
+  markers.forEach(m=>map.removeLayer(m)); markers=[];
+  let shown=0;
+  parkingSpots.forEach(spot=>{
+    let realStatus=spot.booked?'booked':spot.status;
+    if(filter!=='all' && filter!==realStatus) return;
+    let color = realStatus==='available'?'green':realStatus==='nearly'?'orange':realStatus==='full'?'red':'purple';
+    
+    const markerIcon = L.icon({
+      iconUrl:`https://maps.google.com/mapfiles/ms/icons/${color}-dot.png`,
+      iconSize:[32,32],
+      iconAnchor:[16,32],
+      popupAnchor:[0,-32]
+    });
+    
+    const marker=L.marker([spot.lat,spot.lng],{icon:markerIcon}).addTo(map);
+
+    const distText = userLat? ((Math.hypot(userLat-spot.lat,userLng-spot.lng)*111).toFixed(2)+' km') : '—';
+    const detailsHtml=`<b>${spot.name}</b><br>Status: <span style="color:${color}">${realStatus}</span><br>Address: ${spot.address}<br>Capacity: ${spot.capacity} • Remaining: ${spot.remaining}<br>CCTV: ${spot.cctv?'Yes':'No'} • Distance: ${distText}<br>Price: ₹${PRICE_PER_HOUR}/hr<br>`;
+    const bookBtn=spot.booked?'<button style="padding:6px 10px; border-radius:8px;background:#8e24aa;color:#fff;">Booked</button>':'<button style="padding:6px 10px; border-radius:8px;background:#6a1b9a;color:#fff;" onclick="openBooking(\''+spot.id+'\')">Pre-Book Slot</button>';
+    
+    let navigateUrl='https://www.google.com/maps/dir/?api=1';
+    if(userLat) navigateUrl+=`&origin=${userLat},${userLng}&destination=${spot.lat},${spot.lng}&travelmode=driving`;
+    else navigateUrl+=`&destination=${spot.lat},${spot.lng}`;
+    
+    marker.bindPopup(detailsHtml+`<a class="nav-btn" href="${navigateUrl}" target="_blank">Navigate →</a>&nbsp;&nbsp;`+bookBtn);
+    markers.push(marker);
+    shown++;
+  });
+  document.getElementById('count').textContent=shown===0?'No spots available!':`Showing ${shown} spots`;
+}
+
+function openBooking(spotId){
+  bookingState.spotId=spotId;
+  document.getElementById('slotName').textContent = parkingSpots.find(s=>s.id===spotId).name;
+  document.getElementById('estimatedPrice').textContent = PRICE_PER_HOUR;
+  document.getElementById('backdrop').style.display='flex';
+  document.getElementById('otpBox').style.display='none';
+}
+
+function closeBooking(){ document.getElementById('backdrop').style.display='none'; }
+
+document.getElementById('sendOtpBtn').addEventListener('click',()=>{
+  bookingState.generatedOtp=Math.floor(1000+Math.random()*9000);
+  toast('OTP: '+bookingState.generatedOtp);
+  document.getElementById('otpBox').style.display='flex';
+});
+
+document.getElementById('verifyOtpBtn').addEventListener('click',()=>{
+  if(Number(document.getElementById('otpInput').value)===bookingState.generatedOtp){
+    const spot=parkingSpots.find(s=>s.id===bookingState.spotId);
+    if(spot){ spot.booked=true; showSpots(document.getElementById('filter').value);}
+    closeBooking();
+    toast('Booking Confirmed ✅','#2e7d32');
+  } else toast('Invalid OTP','#d32f2f');
+});
+
+document.getElementById('filter').addEventListener('change',e=>showSpots(e.target.value));
+document.getElementById('locateBtn').addEventListener('click',()=>{if(userLat&&userLng){ map.setView([userLat,userLng],16); showUserLocation(userLat,userLng);}});
+
+function startApp(lat,lng){ userLat=lat; userLng=lng; initMap(lat,lng); showUserLocation(lat,lng); createNearbySpots(lat,lng); showSpots('all'); }
+
+navigator.geolocation.getCurrentPosition(pos=>startApp(pos.coords.latitude,pos.coords.longitude),()=>startApp(17.3850,78.4867));
+</script>
+</body>
+</html>
